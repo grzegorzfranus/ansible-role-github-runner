@@ -14,6 +14,7 @@
 #   6. Verify systemd template processing and daemon-reload
 #   7. Verify pre-job workspace reset helper, hook, and sudoers
 #   8. Verify removal of the unit left under a differently cased organization name
+#   9. Verify that a stopped service stays stopped and that a new service is started once
 # =============================================================================
 
 - name: Molecule | Verify Role
@@ -685,5 +686,94 @@
           - _verify_stale_unit_orphan.rc == 1
         fail_msg: "Processes of the stale unit still running: {{ _verify_stale_unit_orphan.stdout_lines }}"
         success_msg: "No process of the stale unit is left running"
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    # ==========================================================================
+    # Service Start Verification
+    # ==========================================================================
+    - name: Verify | Read when the service with the state 'stopped' was started
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - show
+          - "actions.runner.test-org.test-runner-{{ ansible_facts['hostname'] }}.service"
+          - --property=ActiveEnterTimestampMonotonic
+          - --value
+      register: _verify_stopped_service
+      changed_when: false
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Assert the service with the state 'stopped' was never started
+      ansible.builtin.assert:
+        that:
+          - _verify_stopped_service.stdout | trim == '0'
+        fail_msg: "The service was started although github_runner_service_state is 'stopped'"
+        success_msg: "The service with the state 'stopped' was never started"
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    # A new runner takes a job right after its first start, so a second start cancels that job.
+    # The dummy runner writes one line on every start.
+    - name: Verify | Set the variables of a dummy runner
+      ansible.builtin.set_fact:
+        github_runner_test_mode: false
+        github_runner_organization: "test-org"
+        github_runner_name: "single-start"
+        github_runner_user: "test-runner"
+        github_runner_user_group: "test-runner"
+        github_runner_install_dir: "/opt/actions-runner-single-start"
+        github_runner_work_dir: "/opt/actions-runner-single-start/_work"
+        github_runner_service_state: "started"
+
+    - name: Verify | Create the directories of the dummy runner
+      become: true
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "test-runner"
+        group: "test-runner"
+        mode: "0755"
+      loop:
+        - "/opt/actions-runner-single-start"
+        - "/opt/actions-runner-single-start/_work"
+
+    - name: Verify | Install the dummy runner
+      become: true
+      ansible.builtin.copy:
+        dest: "/opt/actions-runner-single-start/run.sh"
+        content: |
+          #!/bin/bash
+          echo started >> /opt/actions-runner-single-start/starts.log
+          exec sleep infinity
+        owner: "test-runner"
+        group: "test-runner"
+        mode: "0755"
+
+    - name: Verify | Set up the service of the dummy runner
+      ansible.builtin.include_role:
+        name: ../../..
+        tasks_from: service.yml
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Run the handlers that are still pending
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify | Read the starts of the dummy runner
+      become: true
+      ansible.builtin.slurp:
+        src: "/opt/actions-runner-single-start/starts.log"
+      register: _verify_single_start
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Assert the dummy runner was started once
+      ansible.builtin.assert:
+        that:
+          - (_verify_single_start.content | b64decode).splitlines() | length == 1
+        fail_msg: "The new service was started more than once: {{ (_verify_single_start.content | b64decode).splitlines() }}"
+        success_msg: "The new service was started once"
       when: >
         ansible_facts['service_mgr'] == 'systemd'
