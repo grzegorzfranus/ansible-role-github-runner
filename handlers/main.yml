@@ -29,6 +29,8 @@
     name: "{{ github_runner_service_name }}"
     state: restarted
     enabled: "{{ github_runner_service_enabled }}"
+  when: >
+    github_runner_service_state != 'stopped'
   listen: "restart github runner"
 
 - name: GitHub Runner | handlers | Stop GitHub Runner service

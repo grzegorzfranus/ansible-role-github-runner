@@ -11,7 +11,7 @@
 #   2.  Service File Creation         - deploy systemd unit from template
 #   3.  Service Limits & Environment  - deploy override.conf with resource limits
 #   4.  Service Environment File      - deploy runner environment variables
-#   5.  Systemd Daemon Management     - reload daemon when unit files change
+#   5.  Systemd Daemon Management     - reload daemon when unit files change, run pending handlers
 #   6.  Service State Management      - check status, enable/start/stop as needed
 #   7.  Service Status Verification   - confirm active state matches target
 #   8.  Service Health Check          - wait for stability, validate health
@@ -122,6 +122,14 @@
   when: >
     _github_runner_service_file_changed | default(false) or
     _github_runner_override_file_changed | default(false)
+  tags:
+    - service
+    - systemd
+
+# Runs the pending restart before the service is started below. A notified restart would otherwise
+# run after the start, when a new runner has already taken its first job, and cancel that job.
+- name: GitHub Runner | service | Run pending handlers before the service is started
+  ansible.builtin.meta: flush_handlers
   tags:
     - service
     - systemd
