@@ -5,6 +5,13 @@ All notable changes to this GitHub Runner Ansible role will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.4...v1.9.5) (2026-12-26)
+
+
+### Dependencies
+
+* **deps:** bump raven-actions/actionlint from 2.2.0 to 2.3.0 in the minor-and-patch group ([#59](https://github.com/grzegorzfranus/ansible-role-github-runner/issues/59)) ([6e9d5cf](https://github.com/grzegorzfranus/ansible-role-github-runner/commit/6e9d5cf0519291b4f04ea9ec3d299cca4962ca01))
+
 ## [1.9.4](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.3...v1.9.4) (2026-12-26)
 
 
