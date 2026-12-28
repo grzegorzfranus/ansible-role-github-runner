@@ -2,13 +2,13 @@
 {{ ansible_managed | comment }}
 # Scheduled cleanup for runner {{ github_runner_name }} ({{ github_runner_user }}).
 #
-# Runs as root from {{ github_runner_cleanup_unit }}.timer. It takes an exclusive lock that this
-# runner's job-started hook waits on, checks that no job is running, and then removes:
+# Runs as root from {{ github_runner_cleanup_unit }}.timer. It first removes runner diagnostic logs
+# older than {{ github_runner_cleanup_diag_max_age_days | int }} days, also while a job is running. Then it takes an exclusive lock
+# that this runner's job-started hook waits on, checks that no job is running, and removes:
 #   - checkouts whose last git fetch is older than {{ github_runner_cleanup_checkout_max_age_days | int }} days,
 #   - Trivy databases left inside checkouts,
-#   - Yarn cache files not read for {{ github_runner_cleanup_yarn_cache_max_age_days | int }} days,
-#   - runner diagnostic logs older than {{ github_runner_cleanup_diag_max_age_days | int }} days.
-# Before every step it checks for a job again and stops if one has started.
+#   - Yarn cache files not read for {{ github_runner_cleanup_yarn_cache_max_age_days | int }} days.
+# Before each of these steps it checks for a job again and stops if one has started.
 #
 # It never touches _actions, _temp, _PipelineMapping or _tool: the runner writes to those in
 # "Set up job", which runs before the job-started hook waits on the lock.
@@ -50,6 +50,14 @@ stop_if_busy() {
   fi
 }
 
+# 1. Diagnostic logs older than the configured number of days. This needs neither the lock nor an
+#    idle runner: a job does not use a log that nobody has written to for days. A running job
+#    creates and removes files here, so find must not fail on a file that has just disappeared.
+if [[ -d "${diag_dir}" ]]; then
+  removed=$(find "${diag_dir}" -ignore_readdir_race -type f -name '*.log' -mtime +"${diag_max_age_days}" -delete -print | wc -l)
+  log "removed ${removed} diagnostic logs older than ${diag_max_age_days} days"
+fi
+
 if [[ ! -e "${lock_file}" ]]; then
   install -D -m 0644 -o root -g root /dev/null "${lock_file}"
 fi
@@ -67,7 +75,7 @@ fi
 rm -rf -- "${trash}"
 mkdir -p -- "${trash}"
 
-# 1. Checkouts not fetched for the configured number of days. Layout: _work/<repo>/<checkout>.
+# 2. Checkouts not fetched for the configured number of days. Layout: _work/<repo>/<checkout>.
 for fetch_head in "${work_dir}"/*/*/.git/FETCH_HEAD; do
   checkout="${fetch_head%/.git/FETCH_HEAD}"
   case "$(basename "$(dirname "${checkout}")")" in
@@ -80,7 +88,7 @@ for fetch_head in "${work_dir}"/*/*/.git/FETCH_HEAD; do
   fi
 done
 
-# 2. Trivy databases left inside checkouts by trivy-action's default cache-dir.
+# 3. Trivy databases left inside checkouts by trivy-action's default cache-dir.
 for trivy_cache in "${work_dir}"/*/*/.cache/trivy; do
   case "$(basename "$(dirname "$(dirname "$(dirname "${trivy_cache}")")")")" in
     _* | .*) continue ;;
@@ -90,17 +98,11 @@ for trivy_cache in "${work_dir}"/*/*/.cache/trivy; do
   log "moved Trivy cache ${trivy_cache}"
 done
 
-# 3. Yarn cache files not read for the configured number of days. atime is refreshed at most
+# 4. Yarn cache files not read for the configured number of days. atime is refreshed at most
 #    once a day under relatime, which is enough resolution for a threshold in days.
 if [[ -d "${yarn_cache}" ]]; then
   stop_if_busy "pruning the Yarn cache"
   find "${yarn_cache}" -type f -atime +"${yarn_max_age_days}" -delete
-fi
-
-# 4. Diagnostic logs older than the configured number of days.
-if [[ -d "${diag_dir}" ]]; then
-  stop_if_busy "pruning diagnostic logs"
-  find "${diag_dir}" -type f -name '*.log' -mtime +"${diag_max_age_days}" -delete
 fi
 
 finish "cleanup completed"
