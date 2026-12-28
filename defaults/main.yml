@@ -42,6 +42,7 @@ github_runner_test_mode: false
 # GitHub Runner binary installation configuration
 
 # GitHub Runner version to install (use 'latest' for latest version)
+# An installed runner is changed only when github_runner_disable_update is true
 github_runner_version: "latest"
 
 # GitHub Runner architecture (auto-detected based on system)

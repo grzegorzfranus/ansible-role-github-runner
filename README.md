@@ -357,7 +357,7 @@ To guarantee that a runner job never executes concurrently on a workspace underg
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `github_runner_version` | GitHub Runner version to install (use 'latest' for latest version) | `"latest"` |
+| `github_runner_version` | GitHub Runner version to install (use 'latest' for latest version); an installed runner is changed only with `github_runner_disable_update: true` | `"latest"` |
 | `github_runner_architecture` | Runner architecture (auto-detected) | Auto-detected |
 | `github_runner_os` | Runner operating system | `"linux"` |
 | `github_runner_install_dir` | Installation directory | `"/opt/actions-runner"` |
@@ -382,11 +382,13 @@ To guarantee that a runner job never executes concurrently on a workspace underg
 | `github_runner_work_dir` | Runner work directory | `"{{ github_runner_install_dir }}/_work"` |
 | `github_runner_replace` | Replace existing runner with same name | `false` |
 | `github_runner_ephemeral` | Runner as ephemeral (removed after job completion) | `false` |
-| `github_runner_disable_update` | Disable automatic runner updates | `false` |
+| `github_runner_disable_update` | Disable automatic runner updates; the role then updates the runner itself, see the note below | `false` |
 | `github_runner_state` | Desired state of runner: `present` or `absent` | `present` |
 | `github_runner_remove_require_unregistration` | Fail the teardown instead of deleting a runner that could not be unregistered from GitHub | `true` |
 
 > When `github_runner_state` is `absent`, the role acquires a removal token from the GitHub API and unregisters the runner before deleting anything locally. Set `github_runner_remove_require_unregistration` to `false` only for a teardown that must proceed without GitHub connectivity; the runner then stays in the organization as an offline entry that has to be deleted by hand.
+
+> A runner updates itself by default, so the role does not touch an installed runner whose version differs from `github_runner_version`. With `github_runner_disable_update: true` the role installs `github_runner_version` over the existing installation: it stops the service, which cancels a running job, keeps the registration and the work directory, and restores the previous installation when the update fails.
 
 ### Multi-Instance Configuration
 
