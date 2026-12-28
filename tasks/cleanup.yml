@@ -2,10 +2,10 @@
 # =============================================================================
 # Ansible Role: GitHub Runner - Scheduled Cleanup
 # =============================================================================
-# Deploys a per-instance root timer that cleans this runner's workspace, caches and
-# diagnostic logs while no job is running. The cleanup holds an exclusive lock that the
-# job-started hook waits on, so a job assigned mid-cleanup waits instead of starting on a
-# workspace being cleaned.
+# Deploys a per-instance root timer that removes old diagnostic logs on every run and cleans
+# this runner's workspace and caches while no job is running. The workspace cleanup holds an
+# exclusive lock that the job-started hook waits on, so a job assigned mid-cleanup waits
+# instead of starting on a workspace being cleaned.
 #
 # Flow:
 #   1. Lock File       - create the lock directory and file now and at every boot
