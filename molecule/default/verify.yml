@@ -534,12 +534,14 @@
         fail_msg: "Idle cleanup removed the wrong paths: {{ _cleanup_run_.stdout }}"
         success_msg: "Idle cleanup removed stale checkout, Trivy cache, old log and unused Yarn file, and kept the rest"
 
-    - name: Verify | Recreate a stale checkout for the busy check
+    - name: Verify | Recreate a stale checkout and an old log for the busy check
       become: true
       ansible.builtin.shell: |
         set -euo pipefail
         mkdir -p /opt/actions-runner-test/_work/stale-repo/stale-repo/.git
         touch -d '10 days ago' /opt/actions-runner-test/_work/stale-repo/stale-repo/.git/FETCH_HEAD
+        touch -d '20 days ago' /opt/actions-runner-test/_diag/Worker_old.log
+        touch /opt/actions-runner-test/_diag/Worker_new.log
       args:
         executable: /bin/bash
       changed_when: false
@@ -566,20 +568,27 @@
       register: _cleanup_busy_
       changed_when: false
 
-    - name: Verify | Stat the stale checkout after the busy run
+    - name: Verify | Stat the stale checkout and the logs after the busy run
       become: true
       ansible.builtin.stat:
-        path: /opt/actions-runner-test/_work/stale-repo/stale-repo
+        path: "{{ item }}"
+      loop:
+        - /opt/actions-runner-test/_work/stale-repo/stale-repo
+        - /opt/actions-runner-test/_diag/Worker_old.log
+        - /opt/actions-runner-test/_diag/Worker_new.log
       register: _cleanup_busy_stat_
 
-    - name: Verify | Assert the cleanup skipped while a job was running
+    - name: Verify | Assert the busy run removed only the old log
       ansible.builtin.assert:
         that:
           - _cleanup_busy_.rc == 0
           - "'skipping this run' in _cleanup_busy_.stdout"
-          - _cleanup_busy_stat_.stat.exists
-        fail_msg: "Cleanup did not skip while a job was running: {{ _cleanup_busy_.stdout }}"
-        success_msg: "Cleanup skipped while a job was running"
+          - "'removed 1 diagnostic logs' in _cleanup_busy_.stdout"
+          - _cleanup_busy_stat_.results[0].stat.exists
+          - not _cleanup_busy_stat_.results[1].stat.exists
+          - _cleanup_busy_stat_.results[2].stat.exists
+        fail_msg: "Busy run did not remove exactly the old log: {{ _cleanup_busy_.stdout }}"
+        success_msg: "Busy run removed the old log and left the workspace alone"
 
     - name: Verify | Stop the fake job worker
       become: true

@@ -300,9 +300,10 @@ github_runner_workspace_reset_enabled: false
 github_runner_workspace_reset_dir: "/usr/local/libexec/github-runner"
 
 # Scheduled cleanup (optional). A per-instance root timer removes stale checkouts, Trivy
-# databases left inside checkouts, unused Yarn cache files and old diagnostic logs. It takes
-# an exclusive lock that the job-started hook waits on, and it skips or stops whenever this
-# runner has a job, so a job never starts on a workspace that is being cleaned. Requires
+# databases left inside checkouts, unused Yarn cache files and old diagnostic logs. The logs
+# are removed on every run, also during a job. For the rest it takes an exclusive lock that
+# the job-started hook waits on, and it skips or stops whenever this runner has a job, so a
+# job never starts on a workspace that is being cleaned. Requires
 # github_runner_workspace_reset_enabled, whose hook carries the wait.
 github_runner_cleanup_enabled: false
 github_runner_cleanup_schedule: "*-*-* 03:00:00"  # systemd OnCalendar expression
