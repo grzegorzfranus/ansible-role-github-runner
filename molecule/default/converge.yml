@@ -83,6 +83,10 @@
     github_runner_workspace_reset_enabled: true
     github_runner_cleanup_enabled: true
     github_runner_cleanup_lock_wait_seconds: 5
+    # 1 is always reached; the timer must not fire during the tests, which start the service.
+    github_runner_cleanup_disk_threshold_percent: 1
+    github_runner_cleanup_disk_schedule: "yearly"
+    github_runner_cleanup_disk_wait_seconds: 60
 
   roles:
     - role: ../../..

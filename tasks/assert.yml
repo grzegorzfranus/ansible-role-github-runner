@@ -444,8 +444,15 @@
       - github_runner_cleanup_diag_max_age_days is integer and github_runner_cleanup_diag_max_age_days >= 1
       - github_runner_cleanup_lock_wait_seconds is integer and github_runner_cleanup_lock_wait_seconds >= 1
       - github_runner_cleanup_lock_dir is string and github_runner_cleanup_lock_dir is match('^/')
+      - github_runner_cleanup_disk_threshold_percent is integer
+      - github_runner_cleanup_disk_threshold_percent >= 0 and github_runner_cleanup_disk_threshold_percent <= 99
+      - github_runner_cleanup_disk_threshold_percent == 0 or (github_runner_cleanup_enabled | bool)
+      - github_runner_cleanup_disk_schedule is string and github_runner_cleanup_disk_schedule | length > 0
+      - github_runner_cleanup_disk_wait_seconds is integer and github_runner_cleanup_disk_wait_seconds >= 1
     fail_msg: >-
       Invalid scheduled cleanup settings. github_runner_cleanup_enabled requires
       github_runner_workspace_reset_enabled, whose job-started hook waits on the cleanup lock;
-      ages and the lock wait must be positive integers and the lock directory an absolute path.
+      ages and the waits must be positive integers and the lock directory an absolute path.
+      github_runner_cleanup_disk_threshold_percent must be 0 to 99 and, when it is not 0, requires
+      github_runner_cleanup_enabled.
     success_msg: "Scheduled cleanup configuration is valid"

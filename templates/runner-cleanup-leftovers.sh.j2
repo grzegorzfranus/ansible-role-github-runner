@@ -1,0 +1,102 @@
+#!/bin/bash
+{{ ansible_managed | comment }}
+# Cleanup under disk pressure for runner {{ github_runner_name }} ({{ github_runner_user }}).
+#
+# Runs as root from {{ github_runner_cleanup_leftovers_unit }}.timer. When the disk of the work directory is at least
+# {{ github_runner_cleanup_disk_threshold_percent | int }} % full, it waits until this runner has no job and then removes everything except .git
+# from the checkouts, for example node_modules. This costs the next job nothing:
+# actions/checkout removes the same files before it starts and restores the tracked ones.
+#
+# A running job is never disturbed. While it waits, the script does not hold the lock. It takes
+# the lock and then checks for a job; a job that starts after that waits for the lock in its
+# job-started hook, which runs before the first step. The files are only renamed under the lock
+# and deleted after it is released.
+#
+# It never touches _actions, _temp, _PipelineMapping or _tool.
+set -euo pipefail
+shopt -s nullglob
+
+readonly runner_user={{ github_runner_user | quote }}
+readonly lock_file={{ github_runner_cleanup_lock_file | quote }}
+readonly work_dir={{ github_runner_work_dir | quote }}
+readonly threshold={{ github_runner_cleanup_disk_threshold_percent | int }}
+readonly wait_seconds={{ github_runner_cleanup_disk_wait_seconds | int }}
+readonly trash="${work_dir}/.runner-cleanup-leftovers"
+
+log() {
+  echo "runner-cleanup-leftovers[${runner_user}]: $*"
+}
+
+disk_usage() {
+  df --output=pcent -- "${work_dir}" | tail -n 1 | tr -dc '0-9'
+}
+
+job_workers() {
+  pgrep -u "${runner_user}" -f 'Runner.Worker' || true
+}
+
+if [[ ! -d "${work_dir}" ]]; then
+  exit 0
+fi
+
+# Left behind only by a run that was interrupted.
+rm -rf -- "${trash}"
+
+usage=$(disk_usage)
+if (( usage < threshold )); then
+  log "disk at ${usage}% (< ${threshold}%), nothing to do"
+  exit 0
+fi
+
+if [[ ! -e "${lock_file}" ]]; then
+  install -D -m 0644 -o root -g root /dev/null "${lock_file}"
+fi
+exec 9<"${lock_file}"
+
+log "disk at ${usage}% (>= ${threshold}%), waiting for a moment without a job"
+readonly deadline=$(( SECONDS + wait_seconds ))
+until flock --exclusive --nonblock 9 && [[ -z "$(job_workers)" ]]; do
+  flock --unlock 9
+  remaining=$(( deadline - SECONDS ))
+  if (( remaining <= 0 )); then
+    log "this runner had a job for ${wait_seconds}s; trying again on the next run"
+    exit 0
+  fi
+  worker=$(job_workers | head -n 1)
+  if [[ -n "${worker}" ]]; then
+    # Notice the end of the job quickly: with a queue the next one starts within seconds.
+    timeout "${remaining}" tail --pid="${worker}" --sleep-interval=0.2 --follow /dev/null || true
+  else
+    sleep 1
+  fi
+done
+
+usage=$(disk_usage)
+if (( usage < threshold )); then
+  log "disk at ${usage}% by now, nothing to do"
+  exit 0
+fi
+
+mkdir -p -- "${trash}"
+count=0
+for git_dir in "${work_dir}"/*/*/.git; do
+  checkout="${git_dir%/.git}"
+  repository="${checkout%/*}"
+  # A job owns these directories and could have replaced one with a link to another place.
+  if [[ -L "${repository}" || -L "${checkout}" || -L "${git_dir}" || ! -d "${git_dir}" ]]; then
+    continue
+  fi
+  case "${repository##*/}" in
+    _* | .*) continue ;;
+  esac
+  count=$(( count + 1 ))
+  mkdir -- "${trash}/${count}"
+  find "${checkout}" -mindepth 1 -maxdepth 1 ! -name .git \
+    -exec mv --target-directory="${trash}/${count}" -- {} + ||
+    log "could not move everything out of ${checkout}"
+done
+flock --unlock 9
+
+freed=$(du -sh "${trash}" 2>/dev/null | cut -f1 || true)
+nice -n 10 ionice -c 3 rm -rf -- "${trash}"
+log "removed the leftovers of ${count} checkouts (freed ${freed:-0}), disk at $(disk_usage)%"

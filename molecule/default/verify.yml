@@ -627,6 +627,56 @@
       failed_when: false
       changed_when: false
 
+    - name: Verify | Run the cleanup under disk pressure across the end of a job
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        work=/opt/actions-runner-test/_work
+        checkout=$work/left-repo/left-repo
+        mkdir -p "$checkout/.git" "$checkout/node_modules/package" "$work/_tool/keep" "$work/_temp"
+        touch "$checkout/.hidden" "$checkout/node_modules/package/file" "$work/_tool/keep/new" "$work/_temp/keep"
+        ln -sfn /etc "$work/linked-repo"
+        runuser -u test-runner -- bash -c 'exec -a Runner.Worker sleep 8' &
+        worker=$!
+        sleep 1
+        systemctl start --no-block test-runner-cleanup-leftovers.service
+        sleep 3
+        if [[ -e "$checkout/node_modules/package/file" && -e "$checkout/.hidden" ]]; then echo "kept during the job"; fi
+        if flock --exclusive --wait 2 /run/github-runner/test-runner.lock true; then echo "lock free during the job"; fi
+        wait "$worker"
+        for _ in $(seq 1 40); do
+          if [[ "$(systemctl is-active test-runner-cleanup-leftovers.service)" != activating ]]; then break; fi
+          sleep 0.5
+        done
+        if [[ "$(ls -A "$checkout")" == .git ]]; then echo "only .git left after the job"; fi
+        if [[ -e "$work/_tool/keep/new" && -e "$work/_temp/keep" ]]; then echo "tools and temp kept"; fi
+        if [[ ! -e "$work/.runner-cleanup-leftovers" ]]; then echo "trash deleted"; fi
+        echo "result=$(systemctl show test-runner-cleanup-leftovers.service --property=Result --value)"
+        rm "$work/linked-repo"
+      args:
+        executable: /bin/bash
+      register: _cleanup_leftovers_
+      changed_when: false
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Assert the leftovers were removed only after the job
+      ansible.builtin.assert:
+        that:
+          - _cleanup_leftovers_.stdout_lines == _expected
+        fail_msg: "Wrong cleanup under disk pressure: {{ _cleanup_leftovers_.stdout_lines }}"
+        success_msg: "The leftovers were removed only after the job"
+      vars:
+        _expected:
+          - "kept during the job"
+          - "lock free during the job"
+          - "only .git left after the job"
+          - "tools and temp kept"
+          - "trash deleted"
+          - "result=success"
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
     - name: Verify | Hold the cleanup lock as a running cleanup would
       become: true
       ansible.builtin.shell: "flock --exclusive --close /run/github-runner/test-runner.lock sleep 30"

@@ -11,7 +11,8 @@
 #   1. Lock File       - create the lock directory and file now and at every boot
 #   2. Helper Script   - deploy the root-owned cleanup helper
 #   3. Timer Units     - deploy and start the per-instance service and timer
-#   4. Disable Path    - remove every artifact when the feature is turned off
+#   4. Disk Pressure   - deploy the timer that removes checkout leftovers between two jobs
+#   5. Disable Path    - remove every artifact when the feature is turned off
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -91,7 +92,71 @@
     - cleanup
 
 # -----------------------------------------------------------------------------
-# 4. Disable Path
+# 4. Disk Pressure
+# -----------------------------------------------------------------------------
+- name: GitHub Runner | cleanup | Manage the cleanup under disk pressure
+  when:
+    - github_runner_cleanup_enabled | bool
+    - github_runner_cleanup_disk_threshold_percent | int > 0
+  tags:
+    - cleanup
+  block:
+    - name: GitHub Runner | cleanup | Deploy the helper for checkout leftovers
+      become: true
+      ansible.builtin.template:
+        src: "runner-cleanup-leftovers.sh.j2"
+        dest: "{{ github_runner_cleanup_leftovers_helper }}"
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: GitHub Runner | cleanup | Deploy the units for checkout leftovers
+      become: true
+      ansible.builtin.template:
+        src: "runner-cleanup-leftovers.{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ github_runner_cleanup_leftovers_unit }}.{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - service
+        - timer
+
+    - name: GitHub Runner | cleanup | Enable and start the timer for checkout leftovers
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ github_runner_cleanup_leftovers_unit }}.timer"
+        enabled: true
+        state: started
+        daemon_reload: true
+
+- name: GitHub Runner | cleanup | Turn off the cleanup under disk pressure
+  when: >
+    not (github_runner_cleanup_enabled | bool) or
+    github_runner_cleanup_disk_threshold_percent | int == 0
+  tags:
+    - cleanup
+  block:
+    - name: GitHub Runner | cleanup | Stop and disable the timer for checkout leftovers
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ github_runner_cleanup_leftovers_unit }}.timer"
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: GitHub Runner | cleanup | Remove the files for checkout leftovers
+      become: true
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/etc/systemd/system/{{ github_runner_cleanup_leftovers_unit }}.timer"
+        - "/etc/systemd/system/{{ github_runner_cleanup_leftovers_unit }}.service"
+        - "{{ github_runner_cleanup_leftovers_helper }}"
+
+# -----------------------------------------------------------------------------
+# 5. Disable Path
 # -----------------------------------------------------------------------------
 - name: GitHub Runner | cleanup | Stop and disable the cleanup timer when disabled
   become: true

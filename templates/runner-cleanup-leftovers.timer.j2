@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Check the disk for GitHub Actions runner {{ github_runner_name }} and clean up under pressure
+
+[Timer]
+OnCalendar={{ github_runner_cleanup_disk_schedule }}
+RandomizedDelaySec=2m
+
+[Install]
+WantedBy=timers.target

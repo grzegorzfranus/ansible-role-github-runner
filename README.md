@@ -342,6 +342,17 @@ To guarantee that a runner job never executes concurrently on a workspace underg
 - When a job is assigned to the runner, the `job-started` hook waits on the lock using `/usr/bin/flock --exclusive --wait <seconds>`.
 - The cleanup helper re-checks for an active `Runner.Worker` before every workspace and cache step and stops immediately if a job has started, ensuring that an arriving job waits at most for the completion of a single cleanup step. Furthermore, the cleanup helper unlocks the flock before removing its temporary trash staging directory (`.runner-cleanup-trash`), allowing waiting jobs to resume immediately without waiting for disk deletion.
 
+### Cleanup under disk pressure
+
+On a busy runner every checkout is in use, so the scheduled cleanup finds nothing to remove while `node_modules`, package caches and build output fill the disk. With `github_runner_cleanup_disk_threshold_percent` above `0` a second per-instance timer (`<user>-cleanup-leftovers.timer`) checks the disk of the work directory. From the threshold on it removes everything except `.git` from the checkouts of this runner. The next job loses nothing: `actions/checkout` removes the same files with `git clean -ffdx` and restores the tracked ones. Workflows that set `clean: false` do lose the files they kept.
+
+No job is interrupted and the runner service keeps running:
+- While a job is running, the helper waits for its end without holding the lock, at most `github_runner_cleanup_disk_wait_seconds`.
+- It then takes the lock and checks again that no job is running. A job that starts from now on waits for the lock in its `job-started` hook, before its first step.
+- Under the lock the files are only renamed, which takes a moment. They are deleted after the lock is released.
+
+`_actions`, `_temp`, `_PipelineMapping`, `_tool` and the caches in the home directory are not touched.
+
 ## 📊 Variables
 
 ### General Options
@@ -525,6 +536,9 @@ To guarantee that a runner job never executes concurrently on a workspace underg
 | `github_runner_cleanup_diag_max_age_days` | Remove runner diagnostic logs older than this many days | `14` |
 | `github_runner_cleanup_lock_wait_seconds` | Seconds the job-started hook waits for a running cleanup before failing the job | `900` |
 | `github_runner_cleanup_lock_dir` | Root-owned directory holding the per-instance cleanup lock files | `"/run/github-runner"` |
+| `github_runner_cleanup_disk_threshold_percent` | Disk usage percent from which the leftovers of checkouts are removed between two jobs (`0` = off); requires `github_runner_cleanup_enabled` | `0` |
+| `github_runner_cleanup_disk_schedule` | systemd `OnCalendar` expression for the disk check | `"*:0/15"` |
+| `github_runner_cleanup_disk_wait_seconds` | Seconds one run waits for the end of a job | `3600` |
 | `github_runner_dependencies` | Required package dependencies | See defaults |
 | `github_runner_min_disk_space_gb` | Minimum required disk space in GB | `10` |
 | `github_runner_min_memory_mb` | Minimum required memory in MB | `512` |

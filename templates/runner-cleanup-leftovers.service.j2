@@ -1,0 +1,8 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Cleanup under disk pressure for GitHub Actions runner {{ github_runner_name }}
+After={{ github_runner_service_name }}.service
+
+[Service]
+Type=oneshot
+ExecStart={{ github_runner_cleanup_leftovers_helper }}
