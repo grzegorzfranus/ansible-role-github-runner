@@ -52,8 +52,9 @@
   # Execute commands after log rotation
   postrotate
     {% if github_runner_rsyslog_enabled | default(true) %}
-    # Reload rsyslog service for log file reopening (RSyslog approach)
-    /bin/systemctl reload rsyslog.service > /dev/null 2>&1 || /bin/systemctl restart rsyslog.service > /dev/null 2>&1 || true
+    # Make rsyslog reopen its log files (RSyslog approach). HUP does this without a restart: with
+    # one file like this per runner instance, restarts would reach the systemd start limit.
+    /bin/systemctl kill --signal=HUP rsyslog.service > /dev/null 2>&1 || true
     {% else %}
     # Reload systemd service to reopen log files (direct file approach)
     /bin/systemctl reload-or-restart {{ github_runner_service_name }}.service > /dev/null 2>&1 || true

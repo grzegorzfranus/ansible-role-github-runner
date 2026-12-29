@@ -10,7 +10,7 @@
 #   2. Validate directory structure and permissions
 #   3. Assert RSyslog and logrotate configurations contain proper rules
 #   4. Validate required package dependencies
-#   5. Test service state (RSyslog running)
+#   5. Test service state (RSyslog running, not restarted by log rotation)
 #   6. Verify systemd template processing and daemon-reload
 #   7. Verify pre-job workspace reset helper, hook, and sudoers
 #   8. Verify removal of the unit left under a differently cased organization name
@@ -178,6 +178,36 @@
           - "ansible_facts.services['rsyslog.service'].state == 'running'"
         fail_msg: "RSyslog service is not running"
         success_msg: "RSyslog service verification passed"
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    # Every runner instance has its own logrotate file, so one night runs this script once per
+    # instance. systemd refuses the sixth start of a service within ten seconds.
+    - name: Verify | Rotate the runner log seven times in a row
+      become: true
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          pid_before=$(systemctl show rsyslog.service --property=MainPID --value)
+          for run in 1 2 3 4 5 6 7; do
+            echo "line ${run}" >> /var/log/github-runner-test/runner.log
+            logrotate --force /etc/logrotate.d/github-runner
+          done
+          pid_after=$(systemctl show rsyslog.service --property=MainPID --value)
+          echo "service=$(systemctl is-active rsyslog.service)"
+          echo "restarted=$([ "${pid_before}" = "${pid_after}" ] && echo no || echo yes)"
+          echo "rotated=$(find /var/log/github-runner-test -name 'runner.log.*' | wc -l)"
+      register: _verify_rotation
+      changed_when: false
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Assert the rotations did not restart RSyslog
+      ansible.builtin.assert:
+        that:
+          - _verify_rotation.stdout_lines == ['service=active', 'restarted=no', 'rotated=7']
+        fail_msg: "The log rotation disturbed RSyslog: {{ _verify_rotation.stdout_lines }}"
+        success_msg: "The log rotation left RSyslog running"
       when: >
         ansible_facts['service_mgr'] == 'systemd'
 
