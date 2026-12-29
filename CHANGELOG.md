@@ -5,6 +5,13 @@ All notable changes to this GitHub Runner Ansible role will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.8](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.7...v1.9.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **install:** keep running runners that update themselves and make the update work ([#70](https://github.com/grzegorzfranus/ansible-role-github-runner/issues/70)) ([#71](https://github.com/grzegorzfranus/ansible-role-github-runner/issues/71)) ([9cad9fd](https://github.com/grzegorzfranus/ansible-role-github-runner/commit/9cad9fd1048de7325cd781d17387e63e9bc0fa20))
+
 ## [1.9.7](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.6...v1.9.7) (2026-12-28)
 
 
