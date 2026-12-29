@@ -5,6 +5,13 @@ All notable changes to this GitHub Runner Ansible role will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.9...v1.10.0) (2026-12-29)
+
+
+### Features
+
+* **cleanup:** remove checkout leftovers between two jobs under disk pressure ([#76](https://github.com/grzegorzfranus/ansible-role-github-runner/issues/76)) ([#77](https://github.com/grzegorzfranus/ansible-role-github-runner/issues/77)) ([6ddf9d4](https://github.com/grzegorzfranus/ansible-role-github-runner/commit/6ddf9d47e540f358f3601e8608533755cb805289))
+
 ## [1.9.9](https://github.com/grzegorzfranus/ansible-role-github-runner/compare/v1.9.8...v1.9.9) (2026-12-29)
 
 
