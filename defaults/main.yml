@@ -314,6 +314,13 @@ github_runner_cleanup_yarn_cache_max_age_days: 30  # by last read (atime)
 github_runner_cleanup_diag_max_age_days: 14  # by modification time
 github_runner_cleanup_lock_wait_seconds: 900  # how long a job waits for a running cleanup
 github_runner_cleanup_lock_dir: "/run/github-runner"
+# Cleanup under disk pressure (optional). When the disk of the work directory is at least this full,
+# a second per-instance timer waits until this runner has no job and removes everything except .git
+# from its checkouts, for example node_modules. It never interrupts a job and does not stop the
+# runner. 0 turns it off. Requires github_runner_cleanup_enabled.
+github_runner_cleanup_disk_threshold_percent: 0
+github_runner_cleanup_disk_schedule: "*:0/15"  # systemd OnCalendar expression
+github_runner_cleanup_disk_wait_seconds: 3600  # how long one run waits for the end of a job
 
 # Optional: Tool cache directory path (e.g., '/opt/actions-runner/_toolcache')
 github_runner_tool_cache: ""

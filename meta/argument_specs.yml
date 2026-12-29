@@ -586,6 +586,21 @@ argument_specs:
         type: str
         default: "/run/github-runner"
 
+      github_runner_cleanup_disk_threshold_percent:
+        description: "Disk usage percent from which checkout leftovers are removed between two jobs; 0 turns it off; requires github_runner_cleanup_enabled"
+        type: int
+        default: 0
+
+      github_runner_cleanup_disk_schedule:
+        description: "systemd OnCalendar expression for the disk check"
+        type: str
+        default: "*:0/15"
+
+      github_runner_cleanup_disk_wait_seconds:
+        description: "Seconds one run of the cleanup under disk pressure waits for the end of a job"
+        type: int
+        default: 3600
+
       github_runner_tool_cache:
         description: "Path exported as RUNNER_TOOL_CACHE, used to cache language and tool installs between jobs"
         type: str
