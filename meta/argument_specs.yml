@@ -67,7 +67,9 @@ argument_specs:
       # 2. Installation
       # -----------------------------------------------------------------------
       github_runner_version:
-        description: "Runner version to install, or 'latest' to resolve the newest release from the GitHub API"
+        description:
+          - "Runner version to install, or 'latest' to resolve the newest release from the GitHub API."
+          - "An installed runner is changed only when github_runner_disable_update is true."
         type: str
         default: "latest"
 
@@ -186,7 +188,9 @@ argument_specs:
         default: false
 
       github_runner_disable_update:
-        description: "Prevent the runner from updating itself"
+        description:
+          - "Prevent the runner from updating itself."
+          - "The role then installs github_runner_version over an existing installation with another version."
         type: bool
         default: false
 

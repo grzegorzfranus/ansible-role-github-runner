@@ -15,6 +15,7 @@
 #   7. Verify pre-job workspace reset helper, hook, and sudoers
 #   8. Verify removal of the unit left under a differently cased organization name
 #   9. Verify that a stopped service stays stopped and that a new service is started once
+#  10. Verify that a version difference restarts no runner that updates itself, and test the update
 # =============================================================================
 
 - name: Molecule | Verify Role
@@ -786,3 +787,213 @@
         success_msg: "The new service was started once"
       when: >
         ansible_facts['service_mgr'] == 'systemd'
+
+    # ==========================================================================
+    # Version Difference Verification
+    # ==========================================================================
+    # The dummy runner from above gets the layout a self-update leaves behind: bin is a symlink.
+    - name: Verify | Create the version directory of the dummy runner
+      become: true
+      ansible.builtin.file:
+        path: "/opt/actions-runner-single-start/bin.2.300.0"
+        state: directory
+        owner: "test-runner"
+        group: "test-runner"
+        mode: "0755"
+
+    - name: Verify | Create the files of the dummy runner in version 2.300.0
+      become: true
+      ansible.builtin.copy:
+        dest: "/opt/actions-runner-single-start/{{ item.path }}"
+        content: "{{ item.content }}"
+        owner: "test-runner"
+        group: "test-runner"
+        mode: "0755"
+      loop:
+        - path: "bin.2.300.0/Runner.Listener"
+          content: "#!/bin/bash\necho 2.300.0\n"
+        - path: "bin.2.300.0/Runner.Worker"
+          content: "#!/bin/bash\n"
+        - path: "config.sh"
+          content: "#!/bin/bash\n"
+        - path: ".runner"
+          content: "registration of the dummy runner\n"
+        - path: "_work/checkout"
+          content: "work of the dummy runner\n"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Verify | Link the current version of the dummy runner
+      become: true
+      ansible.builtin.file:
+        src: "/opt/actions-runner-single-start/bin.2.300.0"
+        dest: "/opt/actions-runner-single-start/bin"
+        state: link
+        owner: "test-runner"
+        group: "test-runner"
+
+    - name: Verify | Create the directories of the dummy packages
+      become: true
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "/opt/dummy-packages/source/bin"
+        - "/opt/dummy-packages/v2.301.0"
+        - "/opt/dummy-packages/v2.302.0"
+
+    - name: Verify | Create the files of the dummy package 2.301.0
+      become: true
+      ansible.builtin.copy:
+        dest: "/opt/dummy-packages/source/{{ item.path }}"
+        content: "{{ item.content }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - path: "bin/Runner.Listener"
+          content: "#!/bin/bash\necho 2.301.0\n"
+        - path: "bin/Runner.Worker"
+          content: "#!/bin/bash\n"
+        - path: "config.sh"
+          content: "#!/bin/bash\n"
+        - path: "run.sh"
+          content: "#!/bin/bash\necho started >> /opt/actions-runner-single-start/starts.log\nexec sleep infinity\n"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Verify | Build the dummy package 2.301.0
+      become: true
+      ansible.builtin.command:
+        argv:
+          - tar
+          - --create
+          - --gzip
+          - --file=/opt/dummy-packages/v2.301.0/dummy-runner-2.301.0.tar.gz
+          - --directory=/opt/dummy-packages/source
+          - "."
+      changed_when: true
+
+    - name: Verify | Create the broken dummy package 2.302.0
+      become: true
+      ansible.builtin.copy:
+        dest: "/opt/dummy-packages/v2.302.0/dummy-runner-2.302.0.tar.gz"
+        content: "not an archive\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Verify | Offer version 2.301.0 to the dummy runner that updates itself
+      ansible.builtin.set_fact:
+        github_runner_download_base_url: "file:///opt/dummy-packages"
+        github_runner_package_name: "dummy-runner"
+        github_runner_version: "v2.301.0"
+        github_runner_disable_update: false
+
+    - name: Verify | Run the installation for the dummy runner that updates itself
+      ansible.builtin.include_role:
+        name: ../../..
+        tasks_from: install.yml
+
+    - name: Verify | Read the state after the run with self-update
+      become: true
+      ansible.builtin.shell:
+        cmd: |
+          echo "version=$(/opt/actions-runner-single-start/bin/Runner.Listener)"
+          echo "service=$(systemctl is-active actions.runner.test-org.single-start.service)"
+          echo "starts=$(wc -l < /opt/actions-runner-single-start/starts.log)"
+          echo "backups=$(find /opt -maxdepth 1 -name 'actions-runner-single-start.backup.*' | wc -l)"
+      register: _verify_self_update
+      changed_when: false
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Assert the runner that updates itself was left alone
+      ansible.builtin.assert:
+        that:
+          - _verify_self_update.stdout_lines == ['version=2.300.0', 'service=active', 'starts=1', 'backups=0']
+        fail_msg: "The role touched a running runner that updates itself: {{ _verify_self_update.stdout_lines }}"
+        success_msg: "The running runner that updates itself was left alone"
+      when: >
+        ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Verify | Turn off the self-update of the dummy runner
+      ansible.builtin.set_fact:
+        github_runner_disable_update: true
+
+    - name: Verify | Run the installation for the dummy runner without self-update
+      ansible.builtin.include_role:
+        name: ../../..
+        tasks_from: install.yml
+
+    - name: Verify | Read the state after the update
+      become: true
+      ansible.builtin.shell:
+        cmd: |
+          cd /opt/actions-runner-single-start
+          echo "version=$(./bin/Runner.Listener)"
+          echo "registration=$(cat .runner)"
+          echo "work=$(cat _work/checkout)"
+          echo "owner=$(stat -c %U:%G bin/Runner.Listener)"
+          echo "backups=$(find /opt -maxdepth 1 -name 'actions-runner-single-start.backup.*' | wc -l)"
+      register: _verify_update
+      changed_when: false
+
+    - name: Verify | Assert the runner without self-update was updated in place
+      ansible.builtin.assert:
+        that:
+          - _verify_update.stdout_lines == _expected
+        fail_msg: "The update in place is wrong: {{ _verify_update.stdout_lines }}"
+        success_msg: "The runner without self-update was updated in place"
+      vars:
+        _expected:
+          - "version=2.301.0"
+          - "registration=registration of the dummy runner"
+          - "work=work of the dummy runner"
+          - "owner=test-runner:test-runner"
+          - "backups=0"
+
+    - name: Verify | Offer the broken version 2.302.0
+      ansible.builtin.set_fact:
+        github_runner_version: "v2.302.0"
+        _verify_update_failed: false
+
+    - name: Verify | Run an update that fails
+      block:
+        - name: Verify | Run the installation with the broken package
+          ansible.builtin.include_role:
+            name: ../../..
+            tasks_from: install.yml
+      rescue:
+        - name: Verify | Remember that the update failed
+          ansible.builtin.set_fact:
+            _verify_update_failed: true
+
+    - name: Verify | Read the state after the failed update
+      become: true
+      ansible.builtin.shell:
+        cmd: |
+          cd /opt/actions-runner-single-start
+          echo "version=$(./bin/Runner.Listener)"
+          echo "registration=$(cat .runner)"
+          echo "owner=$(stat -c %U:%G . .runner bin/Runner.Listener | sort -u)"
+          echo "backups=$(find /opt -maxdepth 1 -name 'actions-runner-single-start.backup.*' | wc -l)"
+      register: _verify_rollback
+      changed_when: false
+
+    - name: Verify | Assert the failed update was rolled back with the owner of the files
+      ansible.builtin.assert:
+        that:
+          - _verify_update_failed | bool
+          - _verify_rollback.stdout_lines == _expected
+        fail_msg: "The rollback is wrong: {{ _verify_rollback.stdout_lines }}"
+        success_msg: "The failed update was rolled back"
+      vars:
+        _expected:
+          - "version=2.301.0"
+          - "registration=registration of the dummy runner"
+          - "owner=test-runner:test-runner"
+          - "backups=0"

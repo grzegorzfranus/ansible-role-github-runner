@@ -144,6 +144,8 @@
     - install
     - check
 
+# A runner with github_runner_disable_update set to false updates itself, so a version difference
+# is no reason to stop it: the restart would cancel the running job.
 - name: GitHub Runner | install | Determine if installation is needed
   ansible.builtin.set_fact:
     _github_runner_needs_installation: >-
@@ -153,7 +155,8 @@
           not _github_runner_existing_installation.stat.exists or github_runner_force_reinstall,
           not _github_runner_existing_installation.stat.exists or
           github_runner_force_reinstall or
-          (_github_runner_current_version_clean != _github_runner_target_version_clean and
+          (github_runner_disable_update | bool and
+           _github_runner_current_version_clean != _github_runner_target_version_clean and
            _github_runner_current_version.stdout != 'not_installed')
         )
       }}
@@ -171,6 +174,7 @@
       - "- Installation missing: {{ not _github_runner_existing_installation.stat.exists }}"
       - "- Force reinstall: {{ github_runner_force_reinstall }}"
       - "- Version mismatch (production only): {{ _github_runner_current_version_clean != _github_runner_target_version_clean and _github_runner_current_version.stdout != 'not_installed' }}"
+      - "- Self-update disabled (a mismatch counts only then): {{ github_runner_disable_update }}"
       - "In test mode: Skip version comparison, only check existence and force_reinstall"
   when: >
     github_runner_debug | default(false)
@@ -352,7 +356,7 @@
     - name: GitHub Runner | install | Backup existing installation
       become: true
       ansible.builtin.command:
-        cmd: "cp -r {{ github_runner_install_dir }} {{ github_runner_install_dir }}.backup.{{ ansible_facts['date_time']['epoch'] }}"
+        cmd: "cp -a {{ github_runner_install_dir }} {{ github_runner_install_dir }}.backup.{{ ansible_facts['date_time']['epoch'] }}"
       when: >
         _github_runner_existing_installation.stat.exists and
         not github_runner_force_reinstall
@@ -397,7 +401,6 @@
         owner: "{{ github_runner_user }}"
         group: "{{ github_runner_user_group }}"
         remote_src: true
-        creates: "{{ github_runner_config_script }}"
       tags:
         - install
         - extract
@@ -470,6 +473,16 @@
       tags:
         - install
         - verify
+
+    # -- Remove the backup, it holds the runner credentials and the whole work directory --
+    - name: GitHub Runner | install | Remove the backup after a successful installation
+      become: true
+      ansible.builtin.file:
+        path: "{{ github_runner_install_dir }}.backup.{{ ansible_facts['date_time']['epoch'] }}"
+        state: absent
+      tags:
+        - install
+        - backup
 
   rescue:
     - name: GitHub Runner | install | Restore backup on failure
